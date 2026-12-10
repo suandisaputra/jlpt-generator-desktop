@@ -1,0 +1,68 @@
+name: Build JLPT Generator (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Override version (kosongkan = pakai package.json)'
+        required: false
+        default: ''
+        type: string
+
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project from ZIP
+        shell: pwsh
+        run: |
+          Expand-Archive -Path "jlpt-desktop-windows-source.zip" -DestinationPath . -Force
+          # Cek struktur setelah ekstrak
+          Get-ChildItem -Recurse -Depth 2 | Select-Object FullName
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download PHP & MariaDB portable
+        shell: pwsh
+        working-directory: jlpt-desktop
+        run: ./scripts/fetch-runtimes.ps1
+
+      - name: Install dependencies
+        working-directory: jlpt-desktop
+        run: npm install
+
+      - name: Build Windows installer (NSIS)
+        working-directory: jlpt-desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JLPT-Generator-Windows-Installer
+          path: jlpt-desktop/dist/*.exe
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: jlpt-desktop/dist/*.exe
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
